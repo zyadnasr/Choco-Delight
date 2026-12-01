@@ -11,3 +11,4 @@ Backend/prisma/*.db
 Backend/prisma/*.db-journal
 
 .vercel
+.env*
