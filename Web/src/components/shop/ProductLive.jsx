@@ -1,0 +1,10 @@
+import { useEffect, useState } from 'react';
+import PageTitle from '../PageTitle';
+import { fetchProduct } from '../../services/catalog';
+
+const A = '/assets/';
+
+function ProductLive({ copy, slug, onBack, onAdd }) { const [product, setProduct] = useState(null); const [error, setError] = useState(''); useEffect(() => { let active = true; fetchProduct(slug).then((data) => active && setProduct(data)).catch((err) => active && setError(err.message)); return () => { active = false; }; }, [slug]); const t = copy ? { title: 'تفاصيل المنتج', loading: 'جارٍ تحميل المنتج...', description: 'الوصف', specifications: 'المواصفات', moq: 'الحد الأدنى', add: 'أضف للسلة' } : { title: 'Product details', loading: 'Loading product...', description: 'Description', specifications: 'Specifications', moq: 'Minimum quantity', add: 'Add to cart' }; if (!product && !error) return <main className="page"><PageTitle title={t.title} onBack={onBack} /><p className="muted">{t.loading}</p></main>; if (error) return <main className="page"><PageTitle title={t.title} onBack={onBack} /><p className="error-text">{error}</p></main>; return <main className="page product-page product-details-page"><PageTitle title={t.title} onBack={onBack} /><div className="product-layout"><div className="product-visual"><img src={`${A}${product.image}`} alt={product.title} /></div><div className="product-info product-info-card"><h2>{product.title}</h2><p className="muted">{product.description || '—'}</p><div className="price-row"><strong>EGP {product.price}</strong></div><div className="notice"><b>{t.moq}: {product.moq}</b></div><button className="button primary" onClick={() => onAdd(product.id)}>{t.add}</button></div></div><section className="product-description"><h2>{t.description}</h2><p className="muted">{product.description || '—'}</p><h2>{t.specifications}</h2><div className="product-specification-list">{Object.entries(product.specifications || {}).map(([key, value]) => <span key={key}><b>{key}</b><small>{String(value)}</small></span>)}</div></section></main>; }
+
+
+export default ProductLive;

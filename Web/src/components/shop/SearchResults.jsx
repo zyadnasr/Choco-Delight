@@ -1,0 +1,8 @@
+import PageTitle from '../PageTitle';
+
+const A = '/assets/';
+
+function SearchResults({ rtl, query, apiCatalog, catalogError, onBack, onProduct, onAdd }) { const t = rtl ? { title: 'نتائج البحث', body: 'نتائج المنتجات والتصنيفات والصنّاع', empty: 'لا توجد نتائج', loading: 'جارٍ تحميل الكتالوج...' } : { title: 'Search results', body: 'Products, categories and makers from the live catalog', empty: 'No results found', loading: 'Loading catalog...' }; const needle = query.toLowerCase(); const products = (apiCatalog?.products || []).filter((product) => [product.title, product.slug, product.category?.name, product.maker?.name].some((value) => String(value || '').toLowerCase().includes(needle))); return <main className="page search-page"><PageTitle title={t.title} onBack={onBack} /><p className="muted">{query ? `${t.body}: ${query}` : t.body}</p>{catalogError && <p className="error-text">{catalogError}</p>}{!apiCatalog && !catalogError && <p className="muted">{t.loading}</p>}{apiCatalog && !products.length && <p className="empty">{t.empty}</p>}<div className="product-grid">{products.map((product) => <article className="product-card" key={product.id}><button className="product-listing-main" onClick={() => onProduct(product.slug)}><img src={`${A}${product.image}`} alt={product.title} /><strong>{product.title}</strong><span>EGP {product.price}</span><small>{product.category?.name || ''} · {product.maker?.name || ''}</small></button><button className="add-product-button" onClick={() => onAdd(product.id)}>{rtl ? 'أضف للسلة' : 'Add to cart'}</button></article>)}</div></main>; }
+
+
+export default SearchResults;

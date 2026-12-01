@@ -1,0 +1,11 @@
+import PageTitle from '../PageTitle';
+
+function AccountLive({ rtl, user, onBack, onOrders, onAddresses, onSettings, onLogout }) {
+  const t = rtl ? { title: 'الملف الشخصي', welcome: 'مرحبًا بعودتك', accountInfo: 'بيانات الحساب', orders: 'طلباتي', ordersHint: 'تابع حالة طلباتك وتفاصيلها', addresses: 'العناوين المحفوظة', addressesHint: 'إضافة وتعديل عناوين التوصيل', settings: 'الإعدادات', settingsHint: 'اللغة والتفضيلات', signout: 'تسجيل الخروج' } : { title: 'Account profile', welcome: 'Welcome back', accountInfo: 'Account information', orders: 'My orders', ordersHint: 'Track your orders and view details', addresses: 'Saved addresses', addressesHint: 'Add and edit delivery addresses', settings: 'Settings', settingsHint: 'Language and preferences', signout: 'Sign out' };
+  const name = user?.name || (rtl ? 'المستخدم' : 'Guest');
+  const email = user?.email || (rtl ? 'لم تتم إضافة بريد إلكتروني' : 'No email added');
+  const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || '?';
+  return <main className="page account-page"><PageTitle title={t.title} onBack={onBack} /><section className="account-hero"><div className="avatar">{initials}</div><div><small>{t.welcome}</small><h2>{name}</h2><p>{email}</p></div></section><section className="account-section"><h2>{t.accountInfo}</h2><button className="menu-row account-menu-row" onClick={onOrders}><span className="menu-row-icon">▤</span><span className="menu-row-copy"><b>{t.orders}</b><small>{t.ordersHint}</small></span><span className="menu-row-arrow">›</span></button><button className="menu-row account-menu-row" onClick={onAddresses}><span className="menu-row-icon">⌖</span><span className="menu-row-copy"><b>{t.addresses}</b><small>{t.addressesHint}</small></span><span className="menu-row-arrow">›</span></button><button className="menu-row account-menu-row" onClick={onSettings}><span className="menu-row-icon">⚙</span><span className="menu-row-copy"><b>{t.settings}</b><small>{t.settingsHint}</small></span><span className="menu-row-arrow">›</span></button></section><button className="account-signout" onClick={onLogout}>{t.signout}</button></main>;
+}
+
+export default AccountLive;
