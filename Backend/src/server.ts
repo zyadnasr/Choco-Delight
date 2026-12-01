@@ -59,6 +59,18 @@ function adminAuth(req: express.Request, res: express.Response, next: express.Ne
   next();
 }
 
+async function resolveCoupon(code: string | undefined, subtotal: number) {
+  if (!code?.trim()) return { code: null, discountAmount: 0 };
+  const normalizedCode = code.trim().toUpperCase();
+  const coupon = await prisma.coupon.findUnique({ where: { code: normalizedCode } });
+  if (!coupon || !coupon.active) throw new Error('Coupon is not available');
+  if (coupon.expiresAt && coupon.expiresAt.getTime() <= Date.now()) throw new Error('Coupon has expired');
+  if (coupon.usageLimit !== null && coupon.usedCount >= coupon.usageLimit) throw new Error('Coupon usage limit reached');
+  if (subtotal < coupon.minOrder) throw new Error(`Minimum order for this coupon is ${coupon.minOrder}`);
+  const discountAmount = coupon.type === 'FIXED' ? Math.min(coupon.value, subtotal) : Math.min(Math.floor(subtotal * coupon.value / 100), subtotal);
+  return { code: coupon.code, discountAmount };
+}
+
 app.get('/api/health', (_req, res) => res.json({ ok: true, service: 'choco-delight-api' }));
 
 app.get('/api/catalog', async (_req, res, next) => {
@@ -123,6 +135,33 @@ app.get('/api/admin/customers', auth, adminAuth, async (_req, res, next) => {
     });
     res.json(users.map(({ orders, ...user }) => ({ ...user, ordersCount: orders.length, totalSpent: orders.reduce((sum, order) => sum + order.total, 0) })));
   } catch (error) { next(error); }
+});
+
+app.get('/api/admin/coupons', auth, adminAuth, async (_req, res, next) => {
+  try { res.json(await prisma.coupon.findMany({ orderBy: { createdAt: 'desc' } })); } catch (error) { next(error); }
+});
+
+app.post('/api/admin/coupons', auth, adminAuth, async (req, res, next) => {
+  try {
+    const input = z.object({ code: z.string().min(2).max(32), type: z.enum(['PERCENTAGE', 'FIXED']), value: z.number().int().positive(), minOrder: z.number().int().nonnegative().default(0), expiresAt: z.string().datetime().nullable().optional(), usageLimit: z.number().int().positive().nullable().optional(), active: z.boolean().default(true) }).parse(req.body);
+    const coupon = await prisma.coupon.create({ data: { ...input, code: input.code.trim().toUpperCase(), expiresAt: input.expiresAt ? new Date(input.expiresAt) : null, usageLimit: input.usageLimit ?? null } });
+    res.status(201).json(coupon);
+  } catch (error: any) { if (error?.code === 'P2002') return res.status(409).json({ error: 'Coupon code already exists' }); next(error); }
+});
+
+app.patch('/api/admin/coupons/:id', auth, adminAuth, async (req, res, next) => {
+  try {
+    const input = z.object({ active: z.boolean().optional(), value: z.number().int().positive().optional(), minOrder: z.number().int().nonnegative().optional(), expiresAt: z.string().datetime().nullable().optional(), usageLimit: z.number().int().positive().nullable().optional() }).parse(req.body);
+    const coupon = await prisma.coupon.update({ where: { id: String(req.params.id) }, data: { ...input, expiresAt: input.expiresAt === undefined ? undefined : input.expiresAt ? new Date(input.expiresAt) : null } });
+    res.json(coupon);
+  } catch (error: any) { if (error?.code === 'P2025') return res.status(404).json({ error: 'Coupon not found' }); next(error); }
+});
+
+app.post('/api/checkout/coupon', async (req, res, next) => {
+  try {
+    const input = z.object({ code: z.string().min(2), subtotal: z.number().int().nonnegative() }).parse(req.body);
+    res.json(await resolveCoupon(input.code, input.subtotal));
+  } catch (error: any) { if (error instanceof z.ZodError) return next(error); res.status(400).json({ error: error.message || 'Coupon is not available' }); }
 });
 
 app.get('/api/admin/loyalty-config', auth, adminAuth, async (_req, res, next) => {
@@ -253,7 +292,7 @@ app.get('/api/orders', auth, async (req, res, next) => {
 
 app.post('/api/orders', optionalAuth, async (req, res, next) => {
   try {
-    const input = z.object({ address: z.string().min(5), paymentMethod: z.enum(['CASH_ON_DELIVERY']).default('CASH_ON_DELIVERY'), items: z.array(z.object({ productId: z.string(), quantity: z.number().int().positive() })).min(1) }).parse(req.body);
+    const input = z.object({ address: z.string().min(5), paymentMethod: z.enum(['CASH_ON_DELIVERY']).default('CASH_ON_DELIVERY'), couponCode: z.string().trim().max(32).optional(), items: z.array(z.object({ productId: z.string(), quantity: z.number().int().positive() })).min(1) }).parse(req.body);
     const deliveryConfig = await prisma.deliveryConfig.findUnique({ where: { id: 'default' } });
     if (!deliveryConfig || !deliveryConfig.cashOnDeliveryEnabled) return res.status(503).json({ error: 'Checkout is not currently available' });
     const productKeys = input.items.map((item) => item.productId);
@@ -263,9 +302,12 @@ app.post('/api/orders', optionalAuth, async (req, res, next) => {
     if (lineItems.length !== input.items.length) return res.status(400).json({ error: 'One or more products are unavailable' });
     const belowMinimum = lineItems.find((item) => item.quantity < item.product!.moq);
     if (belowMinimum) return res.status(400).json({ error: `Minimum quantity for ${belowMinimum.product!.title} is ${belowMinimum.product!.moq}` });
-    const total = lineItems.reduce((sum, item) => sum + item.product!.price * item.quantity, 0);
-    const deliveryFee = deliveryConfig.freeDeliveryThreshold !== null && total >= deliveryConfig.freeDeliveryThreshold ? 0 : deliveryConfig.deliveryFee;
-    const order = await prisma.order.create({ data: { orderNo: `CD-${Date.now().toString().slice(-6)}`, userId: (req as any).user?.sub ?? null, address: input.address, paymentMethod: input.paymentMethod, deliveryFee, total: total + deliveryFee, items: { create: lineItems.map((item) => ({ productId: item.product!.id, quantity: item.quantity, unitPrice: item.product!.price })) } }, include: { items: { include: { product: true } } } });
+    const subtotal = lineItems.reduce((sum, item) => sum + item.product!.price * item.quantity, 0);
+    const appliedCoupon = await resolveCoupon(input.couponCode, subtotal);
+    const discountedSubtotal = subtotal - appliedCoupon.discountAmount;
+    const deliveryFee = deliveryConfig.freeDeliveryThreshold !== null && discountedSubtotal >= deliveryConfig.freeDeliveryThreshold ? 0 : deliveryConfig.deliveryFee;
+    const order = await prisma.order.create({ data: { orderNo: `CD-${Date.now().toString().slice(-6)}`, userId: (req as any).user?.sub ?? null, address: input.address, paymentMethod: input.paymentMethod, discountCode: appliedCoupon.code, discountAmount: appliedCoupon.discountAmount, deliveryFee, total: discountedSubtotal + deliveryFee, items: { create: lineItems.map((item) => ({ productId: item.product!.id, quantity: item.quantity, unitPrice: item.product!.price })) } }, include: { items: { include: { product: true } } } });
+    if (appliedCoupon.code) await prisma.coupon.update({ where: { code: appliedCoupon.code }, data: { usedCount: { increment: 1 } } });
     res.status(201).json(order);
   } catch (error) { next(error); }
 });

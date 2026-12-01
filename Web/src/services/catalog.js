@@ -152,6 +152,37 @@ export async function updateAdminLoyaltyConfig(token, config) {
   return data;
 }
 
+export async function fetchAdminCoupons(token) {
+  if (isExpired(token)) { clearAuthSession(); const error = new Error('Invalid or expired token'); error.status = 401; throw error; }
+  const response = await fetch(`${API_BASE}/admin/coupons`, { headers: { Authorization: `Bearer ${token}` } });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) { const error = new Error(data.error || `Admin coupons request failed: ${response.status}`); error.status = response.status; if (response.status === 401) clearAuthSession(); throw error; }
+  return data;
+}
+
+export async function createAdminCoupon(token, coupon) {
+  if (isExpired(token)) { clearAuthSession(); const error = new Error('Invalid or expired token'); error.status = 401; throw error; }
+  const response = await fetch(`${API_BASE}/admin/coupons`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(coupon) });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) { const error = new Error(data.error || `Coupon creation failed: ${response.status}`); error.status = response.status; if (response.status === 401) clearAuthSession(); throw error; }
+  return data;
+}
+
+export async function updateAdminCoupon(token, id, changes) {
+  if (isExpired(token)) { clearAuthSession(); const error = new Error('Invalid or expired token'); error.status = 401; throw error; }
+  const response = await fetch(`${API_BASE}/admin/coupons/${encodeURIComponent(id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(changes) });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) { const error = new Error(data.error || `Coupon update failed: ${response.status}`); error.status = response.status; if (response.status === 401) clearAuthSession(); throw error; }
+  return data;
+}
+
+export async function validateCoupon(code, subtotal) {
+  const response = await fetch(`${API_BASE}/checkout/coupon`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, subtotal }) });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) { const error = new Error(data.error || `Coupon validation failed: ${response.status}`); error.status = response.status; throw error; }
+  return data;
+}
+
 export async function fetchAdminOrders(token) {
   if (isExpired(token)) { clearAuthSession(); const error = new Error('Invalid or expired token'); error.status = 401; throw error; }
   const response = await fetch(`${API_BASE}/admin/orders`, { headers: { Authorization: `Bearer ${token}` } });
@@ -188,14 +219,14 @@ export async function updateAdminDeliveryPolicy(token, policy) {
   return data;
 }
 
-export async function createOrder(token, address, items, paymentMethod = 'CASH_ON_DELIVERY') {
+export async function createOrder(token, address, items, paymentMethod = 'CASH_ON_DELIVERY', couponCode = '') {
   if (token && isExpired(token)) { clearAuthSession(); const error = new Error('Invalid or expired token'); error.status = 401; throw error; }
   const headers = { 'Content-Type': 'application/json' };
   if (token) headers.Authorization = `Bearer ${token}`;
   const response = await fetch(`${API_BASE}/orders`, {
     method: 'POST',
     headers,
-    body: JSON.stringify({ address, items, paymentMethod }),
+    body: JSON.stringify({ address, items, paymentMethod, couponCode: couponCode || undefined }),
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) { const error = new Error(data.error || `Order request failed: ${response.status}`); error.status = response.status; if (response.status === 401) clearAuthSession(); throw error; }

@@ -163,6 +163,27 @@ test('PATCH /api/admin/loyalty-config updates the live loyalty configuration', a
   } finally { (prisma.loyaltyConfig.update as any) = originalUpdate; }
 });
 
+test('GET /api/admin/coupons returns coupon records for admins', async () => {
+  const originalFindMany = prisma.coupon.findMany;
+  (prisma.coupon.findMany as any) = async () => [{ id: 'coupon-1', code: 'WELCOME10', type: 'PERCENTAGE', value: 10, minOrder: 0, expiresAt: null, usageLimit: null, usedCount: 0, active: true }];
+  const token = signUser({ id: 'admin-1', role: 'ADMIN', email: 'admin@example.com' });
+  try {
+    const response = await fetch(`${baseUrl}/api/admin/coupons`, { headers: { Authorization: `Bearer ${token}` } });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), [{ id: 'coupon-1', code: 'WELCOME10', type: 'PERCENTAGE', value: 10, minOrder: 0, expiresAt: null, usageLimit: null, usedCount: 0, active: true }]);
+  } finally { (prisma.coupon.findMany as any) = originalFindMany; }
+});
+
+test('POST /api/checkout/coupon validates a percentage coupon', async () => {
+  const originalFindUnique = prisma.coupon.findUnique;
+  (prisma.coupon.findUnique as any) = async () => ({ code: 'WELCOME10', type: 'PERCENTAGE', value: 10, minOrder: 100, expiresAt: null, usageLimit: null, usedCount: 0, active: true });
+  try {
+    const response = await fetch(`${baseUrl}/api/checkout/coupon`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: 'welcome10', subtotal: 500 }) });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { code: 'WELCOME10', discountAmount: 50 });
+  } finally { (prisma.coupon.findUnique as any) = originalFindUnique; }
+});
+
 test('GET /api/admin/orders returns orders for admins', async () => {
   const originalFindMany = prisma.order.findMany;
   (prisma.order.findMany as any) = async () => [{ id: 'order-1', orderNo: 'CD-000001', status: 'PENDING', total: 415, currency: 'EGP', items: [], user: null }];
