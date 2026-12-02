@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import PageTitle from '../PageTitle';
 import { fetchAdminCoupons, fetchAdminCustomers, fetchAdminDashboard, fetchAdminDeliveryPolicy, fetchAdminLoyaltyConfig, fetchAdminOrders, fetchCatalog, fetchMakers, createAdminCoupon, updateAdminCoupon, updateAdminDeliveryPolicy, updateAdminLoyaltyConfig, updateAdminOrderStatus } from '../../services/catalog';
 
+const A = '/assets/';
+
 function AdminCategoriesSection({ rtl }) {
   const t = rtl ? { title: 'التصنيفات', body: 'التصنيفات والمنتجات المرتبطة بها من الكتالوج الحالي.', loading: 'جارٍ تحميل التصنيفات...', error: 'تعذر تحميل التصنيفات.', products: 'منتجات' } : { title: 'Categories', body: 'Categories and their products from the current catalog.', loading: 'Loading categories...', error: 'Could not load categories.', products: 'products' };
   const [catalog, setCatalog] = useState(null); const [error, setError] = useState('');
