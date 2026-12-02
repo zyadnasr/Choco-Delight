@@ -1,3 +1,7 @@
+import { liveProducts } from './catalogHelpers';
+
+const A = '/assets/';
+
 function LiveCategoryProducts({ rtl, apiCatalog, catalogError, onBack, onProduct, onAdd }) {
   const products = liveProducts(apiCatalog);
   const t = rtl ? { title: 'منتجات الشوكولاتة الدارك', intro: 'قارن المنتجات والصور والأسعار بالجنيه المصري.', all: 'الكل', cocoa: 'كاكاو 70٪', caramel: 'كراميل', hazelnut: 'بندق', pistachio: 'فستق', add: 'أضف للسلة' } : { title: 'Dark chocolate products', intro: 'Compare products, images and prices in Egyptian pounds.', all: 'All', cocoa: '70% cocoa', caramel: 'Caramel', hazelnut: 'Hazelnut', pistachio: 'Pistachio', add: 'Add to cart' };
