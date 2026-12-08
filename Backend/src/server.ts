@@ -59,16 +59,37 @@ function adminAuth(req: express.Request, res: express.Response, next: express.Ne
   next();
 }
 
-async function resolveCoupon(code: string | undefined, subtotal: number) {
+async function resolveCoupon(code: string | undefined, subtotal: number, userId?: string) {
   if (!code?.trim()) return { code: null, discountAmount: 0 };
   const normalizedCode = code.trim().toUpperCase();
   const coupon = await prisma.coupon.findUnique({ where: { code: normalizedCode } });
   if (!coupon || !coupon.active) throw new Error('Coupon is not available');
+  if (coupon.ownerId && coupon.ownerId !== userId) throw new Error('This coupon belongs to another account');
   if (coupon.expiresAt && coupon.expiresAt.getTime() <= Date.now()) throw new Error('Coupon has expired');
   if (coupon.usageLimit !== null && coupon.usedCount >= coupon.usageLimit) throw new Error('Coupon usage limit reached');
   if (subtotal < coupon.minOrder) throw new Error(`Minimum order for this coupon is ${coupon.minOrder}`);
   const discountAmount = coupon.type === 'FIXED' ? Math.min(coupon.value, subtotal) : Math.min(Math.floor(subtotal * coupon.value / 100), subtotal);
   return { code: coupon.code, discountAmount };
+}
+
+async function awardLoyaltyForDeliveredOrder(orderId: string) {
+  const order = await prisma.order.findUnique({ where: { id: orderId } });
+  if (!order?.userId) return;
+  const config = await prisma.loyaltyConfig.findUnique({ where: { id: 'default' } });
+  if (!config || config.pointsPerUnit <= 0) return;
+  const points = Math.floor(order.total / config.pointsPerUnit);
+  if (points <= 0) return;
+  const account = await prisma.loyaltyAccount.upsert({
+    where: { userId: order.userId },
+    create: { userId: order.userId },
+    update: {},
+  });
+  const existing = await prisma.loyaltyTransaction.findUnique({ where: { orderId } });
+  if (existing) return;
+  await prisma.$transaction([
+    prisma.loyaltyTransaction.create({ data: { accountId: account.id, orderId, points, type: 'EARNED', note: `Order ${order.orderNo}` } }),
+    prisma.loyaltyAccount.update({ where: { id: account.id }, data: { balance: { increment: points }, lifetimeEarned: { increment: points } } }),
+  ]);
 }
 
 app.get('/api/health', (_req, res) => res.json({ ok: true, service: 'choco-delight-api' }));
@@ -174,10 +195,27 @@ app.get('/api/admin/loyalty-config', auth, adminAuth, async (_req, res, next) =>
 
 app.patch('/api/admin/loyalty-config', auth, adminAuth, async (req, res, next) => {
   try {
-    const input = z.object({ pointsPerUnit: z.number().int().positive(), rewardThreshold: z.number().int().positive(), rewardLabel: z.string().min(1).max(80), freeDeliveryEnabled: z.boolean(), memberOffersLabel: z.string().min(1).max(80) }).parse(req.body);
+    const input = z.object({ pointsPerUnit: z.number().int().positive(), rewardThreshold: z.number().int().positive(), rewardLabel: z.string().min(1).max(80), rewardDiscountPercent: z.number().int().min(1).max(100), freeDeliveryEnabled: z.boolean(), memberOffersLabel: z.string().min(1).max(80) }).parse(req.body);
     const config = await prisma.loyaltyConfig.update({ where: { id: 'default' }, data: input });
     res.json(config);
   } catch (error) { next(error); }
+});
+
+app.get('/api/admin/products', auth, adminAuth, async (_req, res, next) => {
+  try {
+    res.json(await prisma.product.findMany({ include: { category: true, maker: true }, orderBy: { updatedAt: 'desc' } }));
+  } catch (error) { next(error); }
+});
+
+app.patch('/api/admin/products/:id', auth, adminAuth, async (req, res, next) => {
+  try {
+    const input = z.object({ moq: z.number().int().positive().optional(), active: z.boolean().optional(), price: z.number().int().nonnegative().optional() }).refine((value) => Object.keys(value).length > 0).parse(req.body);
+    const product = await prisma.product.update({ where: { id: String(req.params.id) }, data: input, include: { category: true, maker: true } });
+    res.json(product);
+  } catch (error: any) {
+    if (error?.code === 'P2025') return res.status(404).json({ error: 'Product not found' });
+    next(error);
+  }
 });
 
 app.get('/api/admin/orders', auth, adminAuth, async (_req, res, next) => {
@@ -199,6 +237,7 @@ app.patch('/api/admin/orders/:id/status', auth, adminAuth, async (req, res, next
       data: { status: input.status },
       include: { user: { select: { name: true, email: true } }, items: { include: { product: true } } },
     });
+    if (input.status === 'DELIVERED') await awardLoyaltyForDeliveredOrder(orderId);
     res.json(order);
   } catch (error: any) {
     if (error?.code === 'P2025') return res.status(404).json({ error: 'Order not found' });
@@ -275,14 +314,65 @@ app.put('/api/me/addresses/:label', auth, async (req, res, next) => {
 
 app.get('/api/me/loyalty', auth, async (req, res, next) => {
   try {
-    const [summary, config] = await Promise.all([
-      prisma.order.aggregate({ where: { userId: (req as any).user.sub }, _sum: { total: true } }),
+    const [summary, account, config] = await Promise.all([
+      prisma.order.aggregate({ where: { userId: (req as any).user.sub, status: 'DELIVERED' }, _sum: { total: true } }),
+      prisma.loyaltyAccount.findUnique({ where: { userId: (req as any).user.sub } }),
       prisma.loyaltyConfig.findUnique({ where: { id: 'default' } }),
     ]);
     if (!config) return res.status(503).json({ error: 'Loyalty program is not configured' });
     const totalSpent = summary._sum.total || 0;
-    const points = Math.floor(totalSpent / config.pointsPerUnit);
-    res.json({ totalSpent, points, target: config.rewardThreshold, pointsPerUnit: config.pointsPerUnit, rewardLabel: config.rewardLabel, freeDeliveryEnabled: config.freeDeliveryEnabled, memberOffersLabel: config.memberOffersLabel });
+    const points = account?.balance || 0;
+    res.json({ totalSpent, points, target: config.rewardThreshold, pointsPerUnit: config.pointsPerUnit, rewardLabel: config.rewardLabel, rewardDiscountPercent: config.rewardDiscountPercent, freeDeliveryEnabled: config.freeDeliveryEnabled, memberOffersLabel: config.memberOffersLabel });
+  } catch (error) { next(error); }
+});
+
+app.get('/api/me/favorites', auth, async (req, res, next) => {
+  try {
+    const favorites = await prisma.favorite.findMany({
+      where: { userId: (req as any).user.sub },
+      include: { product: { include: { category: true, maker: true } } },
+      orderBy: { createdAt: 'desc' },
+    });
+    res.json(favorites.map((favorite) => favorite.product));
+  } catch (error) { next(error); }
+});
+
+app.post('/api/me/favorites', auth, async (req, res, next) => {
+  try {
+    const input = z.object({ productId: z.string().min(1) }).parse(req.body);
+    const product = await prisma.product.findFirst({ where: { OR: [{ id: input.productId }, { slug: input.productId }] } });
+    if (!product) return res.status(404).json({ error: 'Product not found' });
+    const favorite = await prisma.favorite.upsert({
+      where: { userId_productId: { userId: (req as any).user.sub, productId: product.id } },
+      create: { userId: (req as any).user.sub, productId: product.id },
+      update: {},
+    });
+    res.status(201).json(favorite);
+  } catch (error) { next(error); }
+});
+
+app.delete('/api/me/favorites/:productId', auth, async (req, res, next) => {
+  try {
+    await prisma.favorite.deleteMany({ where: { userId: (req as any).user.sub, productId: String(req.params.productId) } });
+    res.status(204).send();
+  } catch (error) { next(error); }
+});
+
+app.post('/api/me/loyalty/redeem', auth, async (req, res, next) => {
+  try {
+    const userId = (req as any).user.sub as string;
+    const config = await prisma.loyaltyConfig.findUnique({ where: { id: 'default' } });
+    if (!config) return res.status(503).json({ error: 'Loyalty program is not configured' });
+    const account = await prisma.loyaltyAccount.findUnique({ where: { userId } });
+    if (!account || account.balance < config.rewardThreshold) return res.status(400).json({ error: `You need ${config.rewardThreshold} points to redeem a reward` });
+    const code = `LOYALTY-${Date.now().toString(36).toUpperCase()}`;
+    const coupon = await prisma.$transaction(async (tx) => {
+      const created = await tx.coupon.create({ data: { code, type: 'PERCENTAGE', value: config.rewardDiscountPercent, ownerId: userId, active: true } });
+      await tx.loyaltyTransaction.create({ data: { accountId: account.id, points: -config.rewardThreshold, type: 'REDEEMED', note: `Coupon ${code}` } });
+      await tx.loyaltyAccount.update({ where: { id: account.id }, data: { balance: { decrement: config.rewardThreshold }, lifetimeRedeemed: { increment: config.rewardThreshold } } });
+      return created;
+    });
+    res.status(201).json({ code: coupon.code, discountPercent: coupon.value, remainingPoints: account.balance - config.rewardThreshold });
   } catch (error) { next(error); }
 });
 
@@ -303,7 +393,7 @@ app.post('/api/orders', optionalAuth, async (req, res, next) => {
     const belowMinimum = lineItems.find((item) => item.quantity < item.product!.moq);
     if (belowMinimum) return res.status(400).json({ error: `Minimum quantity for ${belowMinimum.product!.title} is ${belowMinimum.product!.moq}` });
     const subtotal = lineItems.reduce((sum, item) => sum + item.product!.price * item.quantity, 0);
-    const appliedCoupon = await resolveCoupon(input.couponCode, subtotal);
+    const appliedCoupon = await resolveCoupon(input.couponCode, subtotal, (req as any).user?.sub);
     const discountedSubtotal = subtotal - appliedCoupon.discountAmount;
     const deliveryFee = deliveryConfig.freeDeliveryThreshold !== null && discountedSubtotal >= deliveryConfig.freeDeliveryThreshold ? 0 : deliveryConfig.deliveryFee;
     const order = await prisma.order.create({ data: { orderNo: `CD-${Date.now().toString().slice(-6)}`, userId: (req as any).user?.sub ?? null, address: input.address, paymentMethod: input.paymentMethod, discountCode: appliedCoupon.code, discountAmount: appliedCoupon.discountAmount, deliveryFee, total: discountedSubtotal + deliveryFee, items: { create: lineItems.map((item) => ({ productId: item.product!.id, quantity: item.quantity, unitPrice: item.product!.price })) } }, include: { items: { include: { product: true } } } });

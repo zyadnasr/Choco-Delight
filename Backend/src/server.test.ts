@@ -157,9 +157,9 @@ test('PATCH /api/admin/loyalty-config updates the live loyalty configuration', a
   (prisma.loyaltyConfig.update as any) = async ({ data }: any) => ({ id: 'default', ...data });
   const token = signUser({ id: 'admin-1', role: 'ADMIN', email: 'admin@example.com' });
   try {
-    const response = await fetch(`${baseUrl}/api/admin/loyalty-config`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ pointsPerUnit: 20, rewardThreshold: 2000, rewardLabel: '15% off', freeDeliveryEnabled: false, memberOffersLabel: 'monthly perks' }) });
+    const response = await fetch(`${baseUrl}/api/admin/loyalty-config`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ pointsPerUnit: 20, rewardThreshold: 2000, rewardDiscountPercent: 15, rewardLabel: '15% off', freeDeliveryEnabled: false, memberOffersLabel: 'monthly perks' }) });
     assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), { id: 'default', pointsPerUnit: 20, rewardThreshold: 2000, rewardLabel: '15% off', freeDeliveryEnabled: false, memberOffersLabel: 'monthly perks' });
+    assert.deepEqual(await response.json(), { id: 'default', pointsPerUnit: 20, rewardThreshold: 2000, rewardDiscountPercent: 15, rewardLabel: '15% off', freeDeliveryEnabled: false, memberOffersLabel: 'monthly perks' });
   } finally { (prisma.loyaltyConfig.update as any) = originalUpdate; }
 });
 

@@ -36,6 +36,9 @@ model User {
   theme        String     @default("dark")
   notifications Boolean   @default(true)
   orders       Order[]
+  loyaltyAccount LoyaltyAccount?
+  ownedCoupons Coupon[]
+  favorites    Favorite[]
   addresses    Address[]
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
@@ -56,11 +59,24 @@ model Address {
   @@unique([userId, label])
 }
 
+model Favorite {
+  id        String  @id @default(cuid())
+  userId    String
+  productId String
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, productId])
+  @@index([userId, createdAt])
+}
+
 model LoyaltyConfig {
   id                  String   @id @default("default")
   pointsPerUnit       Int      @default(10)
   rewardThreshold     Int      @default(1500)
   rewardLabel         String   @default("10% off")
+  rewardDiscountPercent Int     @default(10)
   freeDeliveryEnabled Boolean  @default(true)
   memberOffersLabel   String   @default("every month")
   updatedAt           DateTime @updatedAt
@@ -84,8 +100,37 @@ model Coupon {
   usageLimit Int?
   usedCount  Int      @default(0)
   active     Boolean  @default(true)
+  ownerId    String?
+  owner      User?    @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
+
+  @@index([ownerId])
+}
+
+model LoyaltyAccount {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  balance         Int      @default(0)
+  lifetimeEarned  Int      @default(0)
+  lifetimeRedeemed Int     @default(0)
+  transactions    LoyaltyTransaction[]
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model LoyaltyTransaction {
+  id        String   @id @default(cuid())
+  accountId String
+  account   LoyaltyAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  orderId   String?  @unique
+  points    Int
+  type      String
+  note      String?
+  createdAt DateTime @default(now())
+
+  @@index([accountId, createdAt])
 }
 
 model Category {
@@ -130,6 +175,7 @@ model Product {
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
   orderItems OrderItem[]
+  favorites  Favorite[]
 }
 
 model Order {

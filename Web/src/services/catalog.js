@@ -113,6 +113,14 @@ export async function fetchLoyalty(token) {
   return data;
 }
 
+export async function redeemLoyalty(token) {
+  if (isExpired(token)) { clearAuthSession(); const error = new Error('Invalid or expired token'); error.status = 401; throw error; }
+  const response = await fetch(`${API_BASE}/me/loyalty/redeem`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) { const error = new Error(data.error || `Loyalty redemption failed: ${response.status}`); error.status = response.status; if (response.status === 401) clearAuthSession(); throw error; }
+  return data;
+}
+
 export async function fetchCheckoutConfig() {
   const response = await fetch(`${API_BASE}/checkout/config`);
   const data = await response.json().catch(() => ({}));
@@ -149,6 +157,22 @@ export async function updateAdminLoyaltyConfig(token, config) {
   const response = await fetch(`${API_BASE}/admin/loyalty-config`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(config) });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) { const error = new Error(data.error || `Admin loyalty update failed: ${response.status}`); error.status = response.status; if (response.status === 401) clearAuthSession(); throw error; }
+  return data;
+}
+
+export async function fetchAdminProducts(token) {
+  if (isExpired(token)) { clearAuthSession(); const error = new Error('Invalid or expired token'); error.status = 401; throw error; }
+  const response = await fetch(`${API_BASE}/admin/products`, { headers: { Authorization: `Bearer ${token}` } });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) { const error = new Error(data.error || `Admin products request failed: ${response.status}`); error.status = response.status; if (response.status === 401) clearAuthSession(); throw error; }
+  return data;
+}
+
+export async function updateAdminProduct(token, id, changes) {
+  if (isExpired(token)) { clearAuthSession(); const error = new Error('Invalid or expired token'); error.status = 401; throw error; }
+  const response = await fetch(`${API_BASE}/admin/products/${encodeURIComponent(id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(changes) });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) { const error = new Error(data.error || `Admin product update failed: ${response.status}`); error.status = response.status; if (response.status === 401) clearAuthSession(); throw error; }
   return data;
 }
 
